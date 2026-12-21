@@ -26,12 +26,13 @@ PCT = '0.0%;(0.0%);"-"'
 NUM = '#,##0;(#,##0);"-"'
 WRAP = Alignment(wrap_text=True, vertical="top")
 
-QCOLS = list(range(3, 15))          # C..N
+QCOLS = list(range(3, 23))          # C..V (20 quý)
 QL = [L(c) for c in QCOLS]
-YCOLS = [15, 16, 17]                # O,P,Q
-NOTE = 18                           # R
-QUARTERS = [f"Q{q}-{y}" for y in (2027, 2028, 2029) for q in (1, 2, 3, 4)]
-YEARS = ["Năm 1 (2027)", "Năm 2 (2028)", "Năm 3 (2029)"]
+YCOLS = [23, 24, 25, 26, 27]        # W..AA
+NOTE = 28                           # AB
+QUARTERS = [f"Q{q}-{y}" for y in (2027, 2028, 2029, 2030, 2031) for q in (1, 2, 3, 4)]
+YEARS = [f"Năm {k+1} ({2027+k})" for k in range(5)]
+YR = [(QL[4*j], QL[4*j+3]) for j in range(5)]
 
 wb = Workbook()
 wb.remove(wb.active)
@@ -92,7 +93,7 @@ def qrow(ws, r, label, unit, fn, fmt=VND, font=BLACK, kind="flow", note=None, bo
         cc = cell(ws, f"{c}{r}", v, f, fmt)
         if inputs:
             cc.fill = YELLOW
-    yr = [("C", "F"), ("G", "J"), ("K", "N")]
+    yr = YR
     for j, (a, b) in enumerate(yr):
         col = L(YCOLS[j])
         if kind == "flow":
@@ -117,8 +118,8 @@ def qrow(ws, r, label, unit, fn, fmt=VND, font=BLACK, kind="flow", note=None, bo
 # 1. HUONG DAN
 # =====================================================================
 ws = sheet("Huong_dan", {"A": 3, "B": 34, "C": 110})
-cell(ws, "B2", "SYNESIS — MÔ HÌNH P/L, OPEX & DÒNG TIỀN 3 NĂM (12 QUÝ) KHI PHÁT HÀNH APP STORE + CH PLAY", TITLE)
-cell(ws, "B3", "Đơn vị tiền: VNĐ (trừ khi ghi USD/EUR). Kỳ: Q1-2027 → Q4-2029. Lập ngày 21/12/2026. Mọi số trên các sheet tính bằng công thức từ sheet Tham_so, Gia_dinh, Bang_gia.", SUB)
+cell(ws, "B2", "SYNESIS — MÔ HÌNH P/L, OPEX & DÒNG TIỀN 5 NĂM (20 QUÝ) KHI PHÁT HÀNH APP STORE + CH PLAY", TITLE)
+cell(ws, "B3", "Đơn vị tiền: VNĐ (trừ khi ghi USD/EUR). Kỳ: Q1-2027 → Q4-2031. Lập ngày 21/12/2026. Mọi số trên các sheet tính bằng công thức từ sheet Tham_so, Gia_dinh, Bang_gia.", SUB)
 rows = [
     ("Cách dùng", "Chỉ sửa ô NỀN VÀNG, CHỮ XANH. Mọi ô chữ đen là công thức, tự cập nhật."),
     ("Kịch bản", "Tham_so!C6: 1 = Thận trọng (60% users), 2 = Cơ sở, 3 = Tăng trưởng nhanh (150% users)."),
@@ -137,6 +138,11 @@ rows = [
     ("Dong_tien", "Dòng tiền & runway: tiền đầu kỳ, lãi/lỗ, khấu hao, CAPEX, vốn góp/gọi vốn, tiền cuối kỳ."),
     ("So_sanh_CSDL", "So sánh Supabase vs AWS RDS PostgreSQL vs MongoDB Atlas vs tự vận hành PostgreSQL ở các mốc 10k → 1 triệu MAU."),
     ("Thao_luan_BD_Dev", "Biên bản trao đổi giữa Business Development và Senior Developer: lý do của các giả định chính."),
+    ("Data_story", "Câu chuyện 5 màn kèm biểu đồ: chi phí thật, doanh thu đến từ đâu, khi nào có lãi, đề xuất."),
+    ("Phan_bien", "4 câu hỏi chính (chi phí ban đầu, hoàn vốn, nguồn doanh thu, ROI/ROE) + câu hỏi phản biện và cách trả lời."),
+    ("Hoa_von", "Điểm hoà vốn: tách chi phí biến đổi / thu hút user / cố định, MAU cần để hoà vốn, dòng tiền tự do lũy kế, LTV/CAC."),
+    ("ROI_ROE", "ROI kế toán, ROE theo năm, ROI nhà đầu tư theo bội số định giá."),
+    ("Do_nhay", "Kết quả chạy lại mô hình với 9 kịch bản (thận trọng, tăng trưởng, tinh gọn, từng đòn bẩy doanh thu). Giá trị tĩnh."),
     ("", ""),
     ("LƯU Ý QUAN TRỌNG", ""),
     ("1", "Code hiện tại là web PWA (Next.js). Để lên App Store/CH Play cần đóng gói native (Capacitor hoặc Expo/React Native) — chi phí nằm ở nhân sự mobile + Expo EAS + phí developer Apple/Google."),
@@ -350,13 +356,14 @@ bg.freeze_panes = "C6"
 # =====================================================================
 # 4. GIA DINH (quarterly drivers)
 # =====================================================================
-gd = sheet("Gia_dinh", {"A": 46, "B": 22, **{c: 13 for c in QL}, "O": 14, "P": 14, "Q": 14, "R": 50})
+gd = sheet("Gia_dinh", {"A": 46, "B": 22, **{c: 13 for c in QL}, **{L(c): 15 for c in YCOLS}, L(NOTE): 50})
 cell(gd, "A1", "GIẢ ĐỊNH THEO QUÝ (ô vàng = nhập)", TITLE)
 q_header(gd, 3)
 G = {}
 r = 4
+FUNDING = [400e6, 0, 0, 0, 1500e6] + [0] * 15
 section(gd, r, "NGƯỜI DÙNG"); r += 1
-base_users = [800, 2500, 5500, 9000, 14000, 20000, 28000, 38000, 50000, 64000, 80000, 100000]
+base_users = [800, 2500, 5500, 9000, 14000, 20000, 28000, 38000, 50000, 64000, 80000, 100000, 118000, 136000, 155000, 175000, 196000, 218000, 240000, 262000]
 G["users_base"] = qrow(gd, r, "Người dùng đăng ký lũy kế — kịch bản cơ sở", "người", lambda c, i: base_users[i], NUM, kind="stock", inputs=True,
                        note="Giả định BD: Q1 ra mắt 3–5 cụm trường (FTU, Bình Thạnh, Thủ Đức); Năm 3 mở Hà Nội. CẦN PHÚC XÁC NHẬN."); r += 1
 G["mau_pct"] = qrow(gd, r, "Tỷ lệ MAU / người dùng lũy kế", "%", lambda c, i: [0.5, 0.45, 0.42, 0.4][min(i, 3)], PCT, kind="avg", inputs=True,
@@ -365,7 +372,7 @@ G["users"] = qrow(gd, r, "Người dùng lũy kế (theo kịch bản)", "ngư�
 G["new"] = qrow(gd, r, "Người dùng mới trong quý", "người",
                 lambda c, i: f"={c}{G['users']}" if i == 0 else f"=MAX(0,{c}{G['users']}-{QL[i-1]}{G['users']})", NUM); r += 1
 G["mau"] = qrow(gd, r, "MAU (người dùng hoạt động/tháng)", "người", lambda c, i: f"=ROUND({c}{G['users']}*{c}{G['mau_pct']},0)", NUM, kind="avg", bold=True); r += 1
-G["cover"] = qrow(gd, r, "Hệ số phủ đối tác (HLV/gym đã ký)", "0–100%", lambda c, i: [0.15, 0.3, 0.45, 0.6, 0.7, 0.8, 0.85, 0.9, 1, 1, 1, 1][i], PCT, kind="avg", inputs=True,
+G["cover"] = qrow(gd, r, "Hệ số phủ đối tác (HLV/gym đã ký)", "0–100%", lambda c, i: ([0.15, 0.3, 0.45, 0.6, 0.7, 0.8, 0.85, 0.9] + [1] * 12)[i], PCT, kind="avg", inputs=True,
                   note="Doanh thu marketplace phụ thuộc số đối tác BD ký được"); r += 1
 r += 1
 section(gd, r, "NHÂN SỰ (FTE: 1 = toàn thời gian, 0,5 = bán thời gian)"); r += 1
@@ -382,6 +389,8 @@ roles = [
     ("intern", "Thực tập sinh", [2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3], 0, "S&M"),
 ]
 ROLE_ROWS = {}
+EXT = {"ceo": (1, 1), "cto": (1, 1), "mobile": (2, 3), "backend": (2, 2), "devops": (1, 1), "design": (1, 2), "bd": (4, 4), "mkt": (2, 3), "cs": (3, 3), "intern": (3, 3)}
+roles = [(k, l, f + [EXT[k][0]] * 4 + [EXT[k][1]] * 4, b, g) for k, l, f, b, g in roles]
 for key, label, fte, bh, grp in roles:
     ROLE_ROWS[key] = (qrow(gd, r, f"FTE — {label}", f"FTE · {grp}", lambda c, i, f=fte: f[i], '0.0;(0.0);"-"', kind="avg", inputs=True,
                            note="Đóng BHXH" if bh else "Không đóng BHXH (trợ cấp)"), bh, grp)
@@ -392,12 +401,12 @@ G["dev_seats"] = qrow(gd, r, "Số seat kỹ thuật (Vercel/GitHub)", "seat",
 G["office"] = qrow(gd, r, "Thuê coworking? (1 = có)", "cờ", lambda c, i: 0 if i < 2 else 1, NUM, kind="none", inputs=True, note="2 quý đầu làm từ xa / thư viện trường"); r += 1
 r += 1
 section(gd, r, "MARKETING, VỐN, TÀI TRỢ"); r += 1
-G["events"] = qrow(gd, r, "Số sự kiện campus / quý", "sự kiện", lambda c, i: [3, 4, 4, 3, 5, 5, 6, 5, 6, 6, 8, 6][i], NUM, inputs=True); r += 1
-G["sponsor"] = qrow(gd, r, "Tài trợ nhãn hàng (thể thao, dinh dưỡng)", "VNĐ", lambda c, i: [0, 0, 0, 10e6, 20e6, 30e6, 40e6, 50e6, 70e6, 90e6, 110e6, 130e6][i], VND, inputs=True,
+G["events"] = qrow(gd, r, "Số sự kiện campus / quý", "sự kiện", lambda c, i: [3, 4, 4, 3, 5, 5, 6, 5, 6, 6, 8, 6, 8, 8, 9, 8, 9, 9, 10, 9][i], NUM, inputs=True); r += 1
+G["sponsor"] = qrow(gd, r, "Tài trợ nhãn hàng (thể thao, dinh dưỡng)", "VNĐ", lambda c, i: [0, 0, 0, 10e6, 20e6, 30e6, 40e6, 50e6, 70e6, 90e6, 110e6, 130e6, 150e6, 170e6, 190e6, 210e6, 230e6, 250e6, 270e6, 300e6][i], VND, inputs=True,
                     note="Theo bộ lọc nhãn hàng D37; cần MAU đủ lớn mới bán được"); r += 1
-G["funding"] = qrow(gd, r, "Vốn góp / gọi vốn nhận trong quý", "VNĐ", lambda c, i: [400e6, 0, 0, 0, 1500e6, 0, 0, 0, 0, 0, 0, 0][i], VND, inputs=True,
+G["funding"] = qrow(gd, r, "Vốn góp / gọi vốn nhận trong quý", "VNĐ", lambda c, i: FUNDING[i], VND, inputs=True,
                     note="Giả định: 400tr vốn sáng lập + 1,5 tỷ vòng angel/pre-seed Q1-2028. CẦN PHÚC XÁC NHẬN."); r += 1
-G["pentest"] = qrow(gd, r, "Pentest định kỳ trong quý? (1 = có)", "cờ", lambda c, i: 1 if i in (4, 8) else 0, NUM, kind="none", inputs=True,
+G["pentest"] = qrow(gd, r, "Pentest định kỳ trong quý? (1 = có)", "cờ", lambda c, i: 1 if (i > 0 and i % 4 == 0) else 0, NUM, kind="none", inputs=True,
                     note="Lần 1 trước launch nằm ở Chi_phi_ban_dau; định kỳ hằng năm"); r += 1
 G["eas_prod"] = qrow(gd, r, "Dùng Expo EAS Production? (1 = có)", "cờ", lambda c, i: 1 if i >= 8 else 0, NUM, kind="none", inputs=True); r += 1
 
@@ -526,7 +535,7 @@ cb.freeze_panes = "C6"
 # =====================================================================
 # 7. OPEX_Quy
 # =====================================================================
-op = sheet("OPEX_Quy", {"A": 48, "B": 30, **{c: 13 for c in QL}, "O": 15, "P": 15, "Q": 15, "R": 60})
+op = sheet("OPEX_Quy", {"A": 48, "B": 30, **{c: 13 for c in QL}, **{L(c): 15 for c in YCOLS}, L(NOTE): 60})
 cell(op, "A1", "CHI PHÍ VẬN HÀNH THEO QUÝ (VNĐ)", TITLE)
 cell(op, "A2", "Hạ tầng tính theo người dùng (MAU) × bảng giá. Mỗi dòng ghi rõ công thức ở cột B.", SUB)
 q_header(op, 4)
@@ -596,7 +605,7 @@ section(op, r, "E. THUÊ NGOÀI & HÀNH CHÍNH (G&A)"); r += 1
 X["account"] = qrow(op, r, "Kế toán - thuế trọn gói", "3 × phí tháng", lambda c, i: f"=3*{O['o_account']}"); r += 1
 X["retainer"] = qrow(op, r, "Luật sư thường trực (từ Năm 2)", "3 × phí tháng", lambda c, i: "=0" if i < 4 else f"=3*{O['o_retainer']}"); r += 1
 X["pentest"] = qrow(op, r, "Pentest định kỳ", "theo cờ ở Gia_dinh", lambda c, i: f"=Gia_dinh!{c}${G['pentest']}*{O['o_pentest']}"); r += 1
-X["audit"] = qrow(op, r, "Kiểm toán BCTC (Năm 3)", "Q4-2029", lambda c, i: f"={O['o_audit']}" if i == 11 else "=0"); r += 1
+X["audit"] = qrow(op, r, "Kiểm toán BCTC (từ Năm 3)", "Q4 mỗi năm từ 2029", lambda c, i: f"={O['o_audit']}" if (i >= 11 and i % 4 == 3) else "=0"); r += 1
 X["gws"] = qrow(op, r, "Google Workspace", "FTE (làm tròn lên) × 7 USD", lambda c, i: f"=3*ROUNDUP(Gia_dinh!{c}${G['fte_total']},0)*{B['gws']}"); r += 1
 X["office"] = qrow(op, r, "Coworking", "FTE (trừ TTS) × giá chỗ",
                    lambda c, i: f"=3*Gia_dinh!{c}${G['office']}*ROUNDUP(Gia_dinh!{c}${G['fte_total']}-Gia_dinh!{c}${ROLE_ROWS['intern'][0]},0)*{B['cowork']}"); r += 1
@@ -616,9 +625,6 @@ X["infra_mau"] = qrow(op, r, "Chi phí hạ tầng / MAU / tháng", "VNĐ", lamb
 X["opex_mau"] = qrow(op, r, "Tổng OPEX / MAU / tháng", "VNĐ", lambda c, i: f"=IF({c}{X['mau_link']}>0,{c}{X['total']}/3/{c}{X['mau_link']},0)", kind="none"); r += 1
 X["cac"] = qrow(op, r, "CAC (marketing trả phí + sự kiện) / user mới", "VNĐ",
                 lambda c, i: f"=IF(Gia_dinh!{c}${G['new']}>0,({c}{X['ads']}+{c}{X['events']}+{c}{X['content']}+{c}{X['agency_mkt']})/Gia_dinh!{c}${G['new']},0)", kind="none"); r += 1
-for key in ("infra_mau", "opex_mau", "cac"):
-    for j, (a, b) in enumerate([("C", "F"), ("G", "J"), ("K", "N")]):
-        pass
 # year ratios for per-user rows
 for key, num in (("infra_mau", "infra"), ("opex_mau", "total")):
     rr = X[key]
@@ -629,7 +635,7 @@ for key, num in (("infra_mau", "infra"), ("opex_mau", "total")):
 # =====================================================================
 # 8. DOANH THU
 # =====================================================================
-dt = sheet("Doanh_thu", {"A": 48, "B": 30, **{c: 13 for c in QL}, "O": 15, "P": 15, "Q": 15, "R": 55})
+dt = sheet("Doanh_thu", {"A": 48, "B": 30, **{c: 13 for c in QL}, **{L(c): 15 for c in YCOLS}, L(NOTE): 55})
 cell(dt, "A1", "DOANH THU THEO QUÝ (VNĐ)", TITLE)
 cell(dt, "A2", "GMV = tổng tiền người dùng trả qua app. Doanh thu thuần của Synesis = hoa hồng + phí + gói thuê bao + tài trợ.", SUB)
 q_header(dt, 4)
@@ -678,7 +684,7 @@ qrow(op, X["cashback_row"], "Cashback hoá đơn gym", "thẻ gym × % nhận ×
 # =====================================================================
 # 9. P/L
 # =====================================================================
-pl = sheet("PL", {"A": 50, "B": 22, **{c: 13 for c in QL}, "O": 15, "P": 15, "Q": 15, "R": 50})
+pl = sheet("PL", {"A": 50, "B": 22, **{c: 13 for c in QL}, **{L(c): 15 for c in YCOLS}, L(NOTE): 50})
 cell(pl, "A1", "BÁO CÁO LÃI LỖ (P/L) — SYNESIS (VNĐ)", TITLE)
 cell(pl, "A2", "Chuẩn P/L công ty công nghệ: Net Revenue → COGS → Gross Profit → R&D / S&M / G&A → EBITDA → D&A → EBIT → Thuế → Net Income", SUB)
 q_header(pl, 4, second="Ghi chú")
@@ -725,7 +731,7 @@ L_["ebitda_m"] = qrow(pl, r, "Biên EBITDA", "%", lambda c, i: f"=IF({c}{L_['rev
 capex_q = lambda i: f'SUMIFS({CB_F},{CB_D},"TS",{CB_G},{i+1})'
 L_["capex"] = qrow(pl, r, "(memo) CAPEX thiết bị trong quý", "memo", lambda c, i: f"={capex_q(i)}"); r += 1
 L_["da"] = qrow(pl, r, "Khấu hao thiết bị (D&A)", "12 quý, đường thẳng",
-                lambda c, i: f"=SUM($C${L_['capex']}:{c}{L_['capex']})/12"); r += 1
+                lambda c, i: f"=SUM({QL[max(0, i-11)]}{L_['capex']}:{c}{L_['capex']})/12"); r += 1
 L_["ebit"] = qrow(pl, r, "EBIT (lợi nhuận hoạt động)", "", lambda c, i: f"={c}{L_['ebitda']}-{c}{L_['da']}", bold=True); r += 1
 L_["int"] = qrow(pl, r, "Chi phí lãi vay", "không vay", lambda c, i: 0, inputs=True); r += 1
 L_["ebt"] = qrow(pl, r, "LỢI NHUẬN TRƯỚC THUẾ (EBT)", "", lambda c, i: f"={c}{L_['ebit']}-{c}{L_['int']}", bold=True); r += 1
@@ -733,7 +739,7 @@ L_["cum_ebt"] = qrow(pl, r, "(memo) EBT lũy kế", "chuyển lỗ", lambda c, i
 L_["tax"] = qrow(pl, r, "Thuế TNDN", "15% × phần lãi sau khi bù lỗ lũy kế; giảm 30% năm 2027",
                  lambda c, i: (f"=(MAX(0,{c}{L_['cum_ebt']})-MAX(0,{QL[i-1]}{L_['cum_ebt']}))*{P['cit']}" if i else f"=MAX(0,{c}{L_['cum_ebt']})*{P['cit']}")
                  + (f"*(1-{P['cit_cut_2027']})" if i < 4 else ""),
-                 note="Đơn giản hoá: bù lỗ lũy kế trong 3 năm (luật cho chuyển lỗ tối đa 5 năm)"); r += 1
+                 note="Đơn giản hoá: bù lỗ lũy kế trong toàn kỳ 5 năm (luật cho chuyển lỗ tối đa 5 năm liên tục)"); r += 1
 L_["ni"] = qrow(pl, r, "LỢI NHUẬN RÒNG (Net Income)", "", lambda c, i: f"={c}{L_['ebt']}-{c}{L_['tax']}", bold=True); r += 1
 L_["ni_m"] = qrow(pl, r, "Biên lợi nhuận ròng", "%", lambda c, i: f"=IF({c}{L_['rev']}>0,{c}{L_['ni']}/{c}{L_['rev']},0)", PCT, kind="none"); r += 1
 for key, num in (("gm", "gp"), ("ebitda_m", "ebitda"), ("ni_m", "ni")):
@@ -756,7 +762,7 @@ for col in YCOLS:
 # =====================================================================
 # 10. DONG TIEN
 # =====================================================================
-cf = sheet("Dong_tien", {"A": 46, "B": 22, **{c: 13 for c in QL}, "O": 15, "P": 15, "Q": 15, "R": 50})
+cf = sheet("Dong_tien", {"A": 46, "B": 22, **{c: 13 for c in QL}, **{L(c): 15 for c in YCOLS}, L(NOTE): 50})
 cell(cf, "A1", "DÒNG TIỀN & RUNWAY (VNĐ)", TITLE)
 cell(cf, "A2", "Đơn giản hoá: thu tiền hoa hồng trong quý (chưa tính công nợ đối tác 30–60 ngày — xem báo cáo SV9).", SUB)
 q_header(cf, 4, second="Ghi chú")
@@ -772,19 +778,19 @@ C["close"] = qrow(cf, r, "TIỀN CUỐI KỲ", "", lambda c, i: f"={c}{C['open']
 assert C["close"] == C["open"] + 6
 for j, col in enumerate(YCOLS):
     cl = L(col)
-    cell(cf, f"{cl}{C['open']}", f"={['C','G','K'][j]}{C['open']}", BLACK, VND, fill=TFILL)
+    cell(cf, f"{cl}{C['open']}", f"={YR[j][0]}{C['open']}", BLACK, VND, fill=TFILL)
 r += 1
 C["burn"] = qrow(cf, r, "Burn vận hành / tháng (trước vốn)", "", lambda c, i: f"=MAX(0,-({c}{C['ni']}+{c}{C['da']}+{c}{C['capex']})/3)", kind="avg"); r += 1
 C["runway"] = qrow(cf, r, "Runway còn lại (tháng)", "tiền cuối kỳ / burn",
                    lambda c, i: f'=IF({c}{C["burn"]}>0,{c}{C["close"]}/{c}{C["burn"]},"Có lãi")', '0.0;(0.0);"-"', kind="none"); r += 1
 r += 1
-cell(cf, f"A{r}", "Tiền mặt thấp nhất trong 12 quý", BOLD)
-cell(cf, f"C{r}", f"=MIN(C{C['close']}:N{C['close']})", BOLD, VND, fill=SFILL)
-cell(cf, f"D{r}", f'=IF(C{r}<0,"⚠ THIẾU VỐN — cần gọi thêm ít nhất số tiền này","Đủ vốn trong 3 năm")', BOLD)
+cell(cf, f"A{r}", "Tiền mặt thấp nhất trong 20 quý", BOLD)
+cell(cf, f"C{r}", f"=MIN(C{C['close']}:{QL[-1]}{C['close']})", BOLD, VND, fill=SFILL)
+cell(cf, f"D{r}", f'=IF(C{r}<0,"⚠ THIẾU VỐN — cần gọi thêm ít nhất số tiền này","Đủ vốn trong 5 năm")', BOLD)
 C["min"] = r
 r += 1
-cell(cf, f"A{r}", "Tổng vốn cần huy động (3 năm)", BOLD)
-cell(cf, f"C{r}", f"=SUM(C{C['fund']}:N{C['fund']})+MAX(0,-C{C['min']})", BOLD, VND, fill=SFILL)
+cell(cf, f"A{r}", "Tổng vốn cần huy động (5 năm)", BOLD)
+cell(cf, f"C{r}", f"=SUM(C{C['fund']}:{QL[-1]}{C['fund']})+MAX(0,-C{C['min']})", BOLD, VND, fill=SFILL)
 cell(cf, f"D{r}", "(vốn đã giả định + phần còn thiếu, nếu có)", SUB)
 
 # =====================================================================
@@ -985,10 +991,11 @@ for who, text in dialog:
     tl.row_dimensions[r].height = 15 if len(text) < 110 else 30 if len(text) < 230 else 45
     r += 1
 
-# order sheets
-order = ["Huong_dan", "PL", "Dong_tien", "OPEX_Quy", "Doanh_thu", "Chi_phi_ban_dau", "Outsource", "So_sanh_CSDL", "Gia_dinh", "Tham_so", "Bang_gia", "Thao_luan_BD_Dev"]
+# analysis sheets + order
+import os
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "analysis_sheets.py")).read())  # cần analysis_sheets.py cùng thư mục
 wb._sheets = [wb[n] for n in order]
 for wsx in wb.worksheets:
-    wsx.sheet_properties.tabColor = {"PL": "1F4E78", "Dong_tien": "1F4E78", "Tham_so": "FFC000", "Gia_dinh": "FFC000", "Bang_gia": "FFC000"}.get(wsx.title, "A6A6A6")
+    wsx.sheet_properties.tabColor = "70AD47" if wsx.title in ("Hoa_von", "ROI_ROE", "Do_nhay", "Phan_bien", "Data_story") else {"PL": "1F4E78", "Dong_tien": "1F4E78", "Tham_so": "FFC000", "Gia_dinh": "FFC000", "Bang_gia": "FFC000"}.get(wsx.title, "A6A6A6")
 wb.save(OUT)
 print("saved", OUT)
