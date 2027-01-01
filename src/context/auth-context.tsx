@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { getSupabaseBrowserClient, getSupabaseConfig, isSupabaseConfigured } from "@/lib/supabase/client";
-import { DEMO_OTP, isKnownAccount, rememberAccount, normalizeVnPhone } from "@/features/auth/accounts";
+import { canSignUpWithoutEmailConfirm, getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { normalizeVnPhone } from "@/features/auth/accounts";
+import { isPilotPhoneEmail, isValidPin, pilotPhoneEmail, signUpErrorVi } from "@/features/auth/pilot-auth";
 
 export interface UserPermissions {
   camera: boolean;
@@ -62,12 +63,12 @@ interface AuthContextType {
   user: UserProfile | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  loginWithEmail: (email: string, pass?: string) => Promise<boolean>;
-  sendPhoneOtp: (phone: string, captchaToken?: string) => Promise<void>;
-  /** Returns true when an existing profile was found, false for a newly verified identity. */
-  loginWithPhone: (phone: string, otp: string) => Promise<boolean>;
-  loginWithSocial: (provider: "facebook" | "google" | "apple" | "strava") => Promise<boolean>;
-  register: (data: { name: string; email?: string; phone?: string; provider?: "email" | "phone" | "facebook" | "google" | "apple" | "strava" }) => Promise<boolean>;
+  /** Đăng nhập tài khoản đã có bằng SĐT + PIN. Trả về needsOnboarding nếu chưa thiết lập hồ sơ. */
+  signInWithPhone: (phone: string, pin: string) => Promise<{ needsOnboarding: boolean }>;
+  /** Tạo tài khoản mới bằng SĐT + PIN + tên (thử nghiệm, chưa cần OTP) */
+  signUpWithPhone: (data: { phone: string; pin: string; name: string }) => Promise<void>;
+  /** Chuyển sang trang đăng nhập Google thật (Supabase OAuth). Không bao giờ dùng tài khoản mẫu. */
+  loginWithGoogle: () => Promise<void>;
   logout: () => void;
   updateSurvey: (profile: Partial<UserSportsProfile>) => void;
   updateProfile: (data: Partial<UserProfile>) => void;
@@ -85,60 +86,83 @@ interface AuthContextType {
   setSecurityPin: (pin: string) => void;
 }
 
-const DEFAULT_USER: UserProfile = {
-  id: "usr_athlete_danghuuphuc",
-  name: "Đặng Hữu Phúc",
-  handle: "danghuuphuc183",
-  email: "danghuuphuc183@gmail.com",
-  phone: "0908 183 183",
-  avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=350&auto=format&fit=crop&q=80",
-  authProvider: "google",
-  trustScore: 8.5,
-  tier: "Vàng",
+/** Tài khoản mẫu: CHỈ dùng khi chạy trên máy với NEXT_PUBLIC_DEMO_AUTOLOGIN=true và không có Supabase */
+const DEMO_USER: UserProfile = {
+  id: "usr_demo_local",
+  name: "Người dùng mẫu",
+  handle: "nguoi_dung_mau",
+  email: "",
+  phone: "",
+  avatar: "",
+  authProvider: "phone",
+  trustScore: 7,
+  tier: "Bạc",
   isSurveyCompleted: true,
-  biometricEnabled: true,
-  securityPinEnabled: true,
-  permissions: {
-    camera: true,
-    gps: true,
-    notifications: true,
-  },
-  connectedApps: {
-    strava: true,
-    appleHealth: true,
-    garmin: false,
-    coros: false,
-    whoop: false,
-    googleFit: true,
-    nikeRunClub: false,
-  },
+  biometricEnabled: false,
+  securityPinEnabled: false,
+  permissions: { camera: false, gps: false, notifications: false },
+  connectedApps: { strava: false, appleHealth: false, garmin: false, coros: false, whoop: false, googleFit: false, nikeRunClub: false },
   sportsProfile: {
-    preferredSports: ["running", "gym"],
-    fitnessGoal: "Duy trì kỷ luật & Chinh phục cự ly Half Marathon 21km",
-    runningPace: "5:30 - 5:45/km",
-    maxDistance: "21.1 km (Half Marathon)",
-    gymExperience: "1 - 2 năm (Squat 75kg)",
-    racketLevel: "Tân binh",
-    preferredTime: "05:30 - 06:45 AM (Sáng sớm)",
-    workoutFrequency: "4 buổi / tuần",
-    preferredArea: "Bình Thạnh & Q.2 Sala, TP.HCM",
-    buddyStyle: "Kỷ luật cao, đúng giờ 100%, luôn báo trước nếu đổi lịch",
+    preferredSports: [],
+    fitnessGoal: "",
+    runningPace: "",
+    maxDistance: "",
+    gymExperience: "",
+    racketLevel: "",
+    preferredTime: "",
+    workoutFrequency: "",
+    preferredArea: "",
+    buddyStyle: "",
     privacyZoneEnabled: true,
   },
 };
+
+/** Hồ sơ trống cho người dùng mới: điểm uy tín khởi đầu 7, chưa kết nối gì, chưa cấp quyền gì */
+export function blankProfile(base: Pick<UserProfile, "id" | "name" | "email" | "phone" | "authProvider"> & { avatar?: string }): UserProfile {
+  const handle = (base.name || "vdv")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "vdv";
+  return {
+    ...DEMO_USER,
+    ...base,
+    avatar: base.avatar ?? "",
+    handle,
+    isSurveyCompleted: false,
+    sportsProfile: { ...DEMO_USER.sportsProfile },
+    permissions: { ...DEMO_USER.permissions },
+    connectedApps: { ...DEMO_USER.connectedApps },
+  };
+}
 
 const AuthContext = React.createContext<AuthContextType | undefined>(undefined);
 
 const STORAGE_KEY = "sync_sport_auth_session_v1";
 const LOGGED_OUT_KEY = "sync_sport_logged_out_flag";
+const LOCAL_ACCOUNTS_KEY = "sync.pilot.local-accounts.v1";
+
+/** Dữ liệu cá nhân lưu trên máy (hồ sơ tập, xác minh khuôn mặt, kèo…): xoá khi đổi sang tài khoản khác trên cùng máy */
+export function clearOtherUsersLocalData(keep: string[] = [STORAGE_KEY, LOCAL_ACCOUNTS_KEY]) {
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && /^sync[._]/.test(k) && !keep.includes(k)) keys.push(k);
+    }
+    keys.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    /* bỏ qua */
+  }
+}
 
 /**
- * Bản cũ tự lưu phiên tài khoản mẫu (id cố định DEFAULT_USER.id) cho mọi người mở web.
- * Khi tắt tự đăng nhập (production), phiên đó không được dùng nữa. Tài khoản tự đăng ký có id khác.
+ * Bản cũ tự lưu phiên tài khoản mẫu cho mọi người mở web. Các phiên đó không còn được dùng.
  */
 export function isLeftoverDemoSession(stored: Pick<UserProfile, "id">, demoAutologin: boolean): boolean {
-  return !demoAutologin && stored.id === "usr_athlete_01";
+  return !demoAutologin && ["usr_athlete_01", "usr_athlete_danghuuphuc", DEMO_USER.id].includes(stored.id);
 }
+
+const demoAutologin = () => process.env.NEXT_PUBLIC_DEMO_AUTOLOGIN === "true";
 
 interface SynesisProfileRow {
   id: string;
@@ -150,109 +174,107 @@ interface SynesisProfileRow {
   onboarding_completed?: boolean;
 }
 
+function readStoredUser(): UserProfile | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    if (!parsed?.id || isLeftoverDemoSession(parsed, demoAutologin())) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- Chế độ chạy trên máy (không có Supabase): tài khoản lưu trong trình duyệt ---------- */
+type LocalAccount = { id: string; name: string; pin: string; onboarded: boolean };
+function readLocalAccounts(): Record<string, LocalAccount> {
+  try {
+    return JSON.parse(window.localStorage.getItem(LOCAL_ACCOUNTS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+function writeLocalAccounts(a: Record<string, LocalAccount>) {
+  window.localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(a));
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
 
-  const userFromAuth = React.useCallback(async (authUser: import("@supabase/supabase-js").User) => {
-    let profile: SynesisProfileRow | null = null;
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = getSupabaseBrowserClient();
-        const { data, error } = await supabase.from("synesis_profiles").select("*").eq("id", authUser.id).maybeSingle();
-        if (!error && data) profile = data as SynesisProfileRow;
-      } catch (err) {
-        console.warn("Lưu ý: Không truy vấn được synesis_profiles, dùng dữ liệu xác thực authUser:", err);
+  const saveUser = React.useCallback((updatedUser: UserProfile | null) => {
+    setUser(updatedUser);
+    try {
+      if (updatedUser) {
+        const prev = readStoredUser();
+        if (prev && prev.id !== updatedUser.id) clearOtherUsersLocalData();
+        window.localStorage.removeItem(LOGGED_OUT_KEY);
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedUser));
+      } else {
+        window.localStorage.setItem(LOGGED_OUT_KEY, "true");
+        window.localStorage.removeItem(STORAGE_KEY);
       }
+    } catch (e) {
+      console.error("Storage error:", e);
     }
+  }, []);
 
-    const email = (authUser.email || profile?.email || "danghuuphuc183@gmail.com").toLowerCase();
-    const isOwner = email === "danghuuphuc183@gmail.com" || email.includes("danghuuphuc");
-    const provider = authUser.app_metadata?.provider === "phone" || authUser.phone
-      ? "phone"
-      : authUser.app_metadata?.provider === "google" || email.endsWith("@gmail.com") ? "google" : "email";
+  /** Dựng hồ sơ từ tài khoản Supabase — mỗi người một id riêng, không bao giờ rơi về tài khoản của người khác */
+  const userFromAuth = React.useCallback(async (authUser: import("@supabase/supabase-js").User) => {
+    const supabase = getSupabaseBrowserClient();
+    let profile: SynesisProfileRow | null = null;
+    try {
+      const { data, error } = await supabase.from("synesis_profiles").select("*").eq("id", authUser.id).maybeSingle();
+      if (!error && data) profile = data as SynesisProfileRow;
+    } catch (err) {
+      console.warn("Không đọc được synesis_profiles:", err);
+    }
+    const meta = (authUser.user_metadata || {}) as Record<string, string | undefined>;
+    const rawEmail = (authUser.email || "").toLowerCase();
+    const phoneLogin = isPilotPhoneEmail(rawEmail) || meta.login_method === "phone_pin";
+    const email = phoneLogin ? "" : rawEmail;
+    const phone = profile?.phone || meta.phone || authUser.phone || "";
+    const provider: UserProfile["authProvider"] = phoneLogin || authUser.phone ? "phone" : authUser.app_metadata?.provider === "google" ? "google" : "email";
+    const displayName = (profile?.display_name || meta.full_name || meta.name || (email ? email.split("@")[0] : "") || (phone ? `Bạn ${phone.slice(-4)}` : "Vận động viên"))
+      .trim().slice(0, 40);
 
-    const displayName = (profile?.display_name
-      || authUser.user_metadata?.full_name
-      || authUser.user_metadata?.name
-      || (isOwner ? "Đặng Hữu Phúc" : email.split("@")[0])
-      || "Vận động viên").trim().slice(0, 40) || "Vận động viên";
-
-    const handle = (isOwner ? "danghuuphuc183" : (profile?.display_name || email.split("@")[0] || displayName))
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_|_$/g, "");
-
-    const avatar = authUser.user_metadata?.avatar_url
-      || (isOwner ? "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=350&auto=format&fit=crop&q=80" : DEFAULT_USER.avatar);
-
-    const isExistingUser = isOwner || Boolean(profile?.onboarding_completed) || isKnownAccount({ email, phone: authUser.phone });
-
-    const row: SynesisProfileRow = profile ?? {
-      id: authUser.id,
-      display_name: displayName,
-      email: email,
-      phone: authUser.phone ?? (isOwner ? "0908 183 183" : "0908 123 456"),
-      auth_provider: provider,
-      name_completed: true,
-      onboarding_completed: isExistingUser,
-    };
-
-    if (!profile && isSupabaseConfigured()) {
+    if (!profile) {
+      const row: SynesisProfileRow = {
+        id: authUser.id,
+        display_name: displayName.length >= 2 ? displayName : "Vận động viên",
+        email: email || null,
+        phone: phone || null,
+        auth_provider: provider,
+        name_completed: true,
+        onboarding_completed: false,
+      };
       try {
-        const supabase = getSupabaseBrowserClient();
         await supabase.from("synesis_profiles").upsert(row, { onConflict: "id", ignoreDuplicates: true });
       } catch (err) {
-        console.warn("Không ghi được profile tạm vào Supabase (dùng bộ nhớ cục bộ):", err);
+        console.warn("Không tạo được synesis_profiles:", err);
       }
+      profile = row;
     }
 
+    const stored = readStoredUser();
+    const same = stored?.id === authUser.id ? stored : null;
     const mapped: UserProfile = {
-      ...DEFAULT_USER,
-      id: authUser.id,
-      name: displayName,
-      handle: handle,
-      email: email,
-      phone: row.phone ?? "0908 183 183",
-      avatar: avatar,
-      authProvider: provider,
-      trustScore: 8.5,
-      tier: "Vàng",
-      isSurveyCompleted: isExistingUser,
-      biometricEnabled: true,
-      securityPinEnabled: true,
-      permissions: { camera: true, gps: true, notifications: true },
-      connectedApps: { ...DEFAULT_USER.connectedApps, googleFit: true },
-      sportsProfile: {
-        ...DEFAULT_USER.sportsProfile,
-        preferredArea: "Bình Thạnh & Q.2 Sala, TP.HCM",
-      },
+      ...blankProfile({ id: authUser.id, name: displayName, email, phone, authProvider: provider, avatar: meta.avatar_url || meta.picture || "" }),
+      ...(same ? { sportsProfile: same.sportsProfile, permissions: same.permissions, connectedApps: same.connectedApps, biometricEnabled: same.biometricEnabled, securityPinEnabled: same.securityPinEnabled, securityPin: same.securityPin, trustScore: same.trustScore, tier: same.tier } : {}),
+      isSurveyCompleted: Boolean(profile.onboarding_completed),
     };
-
     saveUser(mapped);
-    return { user: mapped, isNew: !isExistingUser };
-  }, []);
+    return mapped;
+  }, [saveUser]);
 
   React.useEffect(() => {
     if (!isSupabaseConfigured()) {
-      try {
-        const stored = localStorage.getItem(STORAGE_KEY);
-        const isLoggedOut = localStorage.getItem(LOGGED_OUT_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed?.id && parsed.id !== "usr_athlete_01" && !parsed.email?.includes("minhthu")) {
-            setUser(parsed);
-          } else {
-            saveUser(DEFAULT_USER);
-          }
-        } else if (isLoggedOut === "true") {
-          setUser(null);
-        } else {
-          saveUser(DEFAULT_USER);
-        }
-      } catch {
-        saveUser(DEFAULT_USER);
-      }
+      // Chạy trên máy: dùng phiên đã lưu; chỉ tự vào tài khoản mẫu khi bật NEXT_PUBLIC_DEMO_AUTOLOGIN
+      const stored = typeof window !== "undefined" ? readStoredUser() : null;
+      const loggedOut = typeof window !== "undefined" && window.localStorage.getItem(LOGGED_OUT_KEY) === "true";
+      if (stored) setUser(stored);
+      else if (demoAutologin() && !loggedOut) saveUser(DEMO_USER);
       setIsLoading(false);
       return;
     }
@@ -261,41 +283,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const load = async (authUser: import("@supabase/supabase-js").User | null) => {
       if (!active) return;
       if (!authUser) {
-        const stored = typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
-        const isLoggedOut = typeof window !== "undefined" ? localStorage.getItem(LOGGED_OUT_KEY) : null;
-        if (stored) {
-          try {
-            const parsed = JSON.parse(stored);
-            if (parsed?.id && parsed.id !== "usr_athlete_01" && !parsed.email?.includes("minhthu")) {
-              setUser(parsed);
-              setIsLoading(false);
-              return;
-            }
-          } catch {}
-        }
-        if (isLoggedOut === "true") {
-          setUser(null);
-        } else {
-          saveUser(DEFAULT_USER);
-        }
+        // Không có phiên Supabase = chưa đăng nhập. Không dùng hồ sơ cũ lưu trên máy.
+        setUser(null);
+        try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* bỏ qua */ }
         setIsLoading(false);
         return;
       }
       try {
         await userFromAuth(authUser);
       } catch (error) {
-        console.error("Không tải được hồ sơ Supabase, dùng dữ liệu xác thực authUser:", error);
-        const email = authUser.email?.toLowerCase() || "danghuuphuc183@gmail.com";
-        const isOwner = email === "danghuuphuc183@gmail.com" || email.includes("danghuuphuc");
-        const fallback: UserProfile = {
-          ...DEFAULT_USER,
-          id: authUser.id,
-          name: authUser.user_metadata?.full_name || authUser.user_metadata?.name || (isOwner ? "Đặng Hữu Phúc" : (email.split("@")[0] || "athlete")),
-          email: email,
-          handle: isOwner ? "danghuuphuc183" : (email.split("@")[0] || "athlete"),
-          avatar: authUser.user_metadata?.avatar_url || DEFAULT_USER.avatar,
-        };
-        saveUser(fallback);
+        console.error("Không tải được hồ sơ:", error);
+        setUser(null);
       } finally {
         if (active) setIsLoading(false);
       }
@@ -305,181 +303,89 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return load(data.session?.user ?? null);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "INITIAL_SESSION") return;
+      if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") return;
       void load(session?.user ?? null);
     });
     return () => { active = false; listener.subscription.unsubscribe(); };
-  }, [userFromAuth]);
+  }, [userFromAuth, saveUser]);
 
-  const saveUser = (updatedUser: UserProfile | null) => {
-    setUser(updatedUser);
-    try {
-      if (updatedUser) {
-        localStorage.removeItem(LOGGED_OUT_KEY);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedUser));
-      } else {
-        localStorage.setItem(LOGGED_OUT_KEY, "true");
-        localStorage.removeItem(STORAGE_KEY);
-      }
-    } catch (e) {
-      console.error("Storage error:", e);
-    }
-  };
+  const signUpWithPhone: AuthContextType["signUpWithPhone"] = async ({ phone, pin, name }) => {
+    const local = normalizeVnPhone(phone);
+    const email = pilotPhoneEmail(phone);
+    const cleanName = name.trim().slice(0, 40);
+    if (!local || !email) throw new Error("Số điện thoại chưa đúng (10 số, đầu 03/05/07/08/09).");
+    if (!isValidPin(pin)) throw new Error("Mã PIN gồm 6 chữ số và không quá dễ đoán.");
+    if (cleanName.length < 2) throw new Error("Tên hiển thị cần ít nhất 2 ký tự.");
 
-  const loginWithEmail = async (email: string): Promise<boolean> => {
-    const cleanEmail = email.trim().toLowerCase();
-    const isOwner = cleanEmail === "danghuuphuc183@gmail.com" || cleanEmail.includes("danghuuphuc");
-    const isExisting = isOwner || isKnownAccount({ email: cleanEmail });
-    const name = isOwner ? "Đặng Hữu Phúc" : (cleanEmail.split("@")[0] || "Vận động viên");
-    const handle = isOwner ? "danghuuphuc183" : (cleanEmail.split("@")[0] || "athlete").replace(/[^a-z0-9]+/g, "_");
-
-    const userProfile: UserProfile = {
-      ...DEFAULT_USER,
-      id: `usr_${cleanEmail.replace(/[^a-z0-9]/g, "_")}`,
-      name: name,
-      handle: handle,
-      email: cleanEmail,
-      avatar: isOwner ? DEFAULT_USER.avatar : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=250&auto=format&fit=crop&q=80",
-      authProvider: cleanEmail.endsWith("@gmail.com") ? "google" : "email",
-      trustScore: 8.5,
-      tier: "Vàng",
-      isSurveyCompleted: isExisting,
-    };
-    if (!isExisting && typeof window !== "undefined") {
-      window.localStorage.removeItem("sync.onboarding.draft");
-      window.localStorage.removeItem("sync.onboarding.v1");
-    }
-    saveUser(userProfile);
-
-    if (isSupabaseConfigured() && process.env.NEXT_PUBLIC_ENABLE_MOCK_PROVIDER !== "true") {
-      try {
-        await getSupabaseBrowserClient().auth.signInWithOtp({ email: cleanEmail });
-      } catch (e) {
-        console.warn("Supabase OTP notice:", e);
-      }
-    }
-    return true;
-  };
-
-  const sendPhoneOtp = async (phone: string, captchaToken?: string) => {
     if (!isSupabaseConfigured()) {
+      const accounts = readLocalAccounts();
+      if (accounts[local]) throw new Error(signUpErrorVi("already registered"));
+      const id = `usr_local_${local}`;
+      accounts[local] = { id, name: cleanName, pin, onboarded: false };
+      writeLocalAccounts(accounts);
+      saveUser(blankProfile({ id, name: cleanName, email: "", phone: local, authProvider: "phone" }));
       return;
     }
-    if (process.env.NODE_ENV === "production" && !captchaToken) {
-      throw new Error("Vui lòng hoàn tất xác minh bảo mật trước khi nhận mã SMS.");
-    }
-    const { error } = await getSupabaseBrowserClient().auth.signInWithOtp({ phone, options: { captchaToken } });
-    if (error) {
-      if (process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_ENABLE_MOCK_PROVIDER === "true") {
-        console.warn("Supabase SMS provider not configured, falling back to mock OTP (123456):", error.message);
-        return;
-      }
-      throw error;
-    }
-  };
-
-  const loginWithPhone = async (phone: string, otp: string): Promise<boolean> => {
-    if (!isSupabaseConfigured() || process.env.NEXT_PUBLIC_ENABLE_MOCK_PROVIDER === "true") {
-      if (otp !== DEMO_OTP) throw new Error("Mã OTP không đúng. Vui lòng kiểm tra lại.");
-      const norm = normalizeVnPhone(phone);
-      const isExisting = isKnownAccount({ phone: norm ?? phone });
-      if (isExisting) {
-        saveUser(DEFAULT_USER);
-        return true;
-      }
-      return false;
+    if (!(await canSignUpWithoutEmailConfirm())) {
+      throw new Error("Máy chủ chưa mở đăng ký bằng số điện thoại (quản trị viên cần tắt “Confirm email” trong Supabase). Bạn có thể dùng Google trong lúc chờ.");
     }
     const supabase = getSupabaseBrowserClient();
-    const { data, error } = await supabase.auth.verifyOtp({ phone, token: otp, type: "sms" });
-    if (error) throw error;
-    if (!data.user) throw new Error("Không xác minh được tài khoản. Vui lòng thử lại.");
-    const { isNew } = await userFromAuth(data.user);
-    return !isNew;
-  };
-
-  const loginWithSocial = async (provider: "facebook" | "google" | "apple" | "strava"): Promise<boolean> => {
-    if (provider !== "google") throw new Error("Hiện chỉ hỗ trợ Google và số điện thoại.");
-    if (!isSupabaseConfigured() || process.env.NEXT_PUBLIC_ENABLE_MOCK_PROVIDER === "true") {
-      saveUser(DEFAULT_USER);
-      return true;
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password: pin,
+      options: { data: { full_name: cleanName, phone: local, login_method: "phone_pin" } },
+    });
+    if (error) throw new Error(signUpErrorVi(error.message));
+    // Supabase trả user giả (identities rỗng) khi email đã tồn tại và đang bật xác nhận email
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error(signUpErrorVi("already registered"));
     }
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/$/, "");
-    const { anonKey: publishableKey } = getSupabaseConfig();
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 3500);
-    try {
-      const health = await fetch(`${supabaseUrl}/auth/v1/health`, {
-        method: "GET",
-        cache: "no-store",
-        headers: { apikey: publishableKey },
-        signal: controller.signal,
-      });
-      if (!health.ok) throw new Error("Supabase đang không sẵn sàng.");
-    } catch {
-      console.warn("Supabase không phản hồi, dùng tài khoản Google xác nhận.");
-      saveUser(DEFAULT_USER);
-      return true;
-    } finally {
-      window.clearTimeout(timeout);
-    }
-    try {
-      const { error } = await getSupabaseBrowserClient().auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback`, queryParams: { prompt: "select_account" } },
-      });
-      if (error) {
-        console.warn("Google OAuth error, fallback sang tài khoản xác nhận:", error);
-        saveUser(DEFAULT_USER);
-        return true;
-      }
-    } catch (err) {
-      console.warn("Google OAuth exception, fallback sang tài khoản xác nhận:", err);
-      saveUser(DEFAULT_USER);
-      return true;
-    }
-    return true;
-  };
-
-  const register = async (data: {
-    name: string;
-    email?: string;
-    phone?: string;
-    provider?: "email" | "phone" | "facebook" | "google" | "apple" | "strava";
-  }): Promise<boolean> => {
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem("sync.onboarding.draft");
-      window.localStorage.removeItem("sync.onboarding.v1");
-    }
-    if (!isSupabaseConfigured() || process.env.NEXT_PUBLIC_ENABLE_MOCK_PROVIDER === "true") {
-      const newUser: UserProfile = {
-        ...DEFAULT_USER,
-        id: `usr_${Date.now()}`,
-        name: data.name.trim(),
-        handle: data.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"),
-        phone: data.phone || "0908 123 456",
-        email: data.email || (data.phone ? `${data.phone.replace(/\D/g, "")}@phone.synesis.vn` : "athlete@synesis.vn"),
-        authProvider: data.provider || (data.phone ? "phone" : "email"),
-        isSurveyCompleted: false,
-      };
-      saveUser(newUser);
-      return true;
-    }
-    const supabase = getSupabaseBrowserClient();
-    const { data: { user: authUser } } = await supabase.auth.getUser();
-    if (!authUser) throw new Error("Phiên xác minh đã hết hạn. Vui lòng đăng nhập lại.");
-    const { error } = await supabase.from("synesis_profiles").upsert({
-      id: authUser.id,
-      display_name: data.name.trim(),
-      email: authUser.email?.toLowerCase() ?? data.email?.toLowerCase() ?? null,
-      phone: authUser.phone ?? data.phone ?? null,
-      auth_provider: data.provider || (authUser.phone ? "phone" : (authUser.app_metadata.provider === "google" ? "google" : "email")),
+    if (!data.session || !data.user) throw new Error(signUpErrorVi("email not confirmed"));
+    const { error: profileError } = await supabase.from("synesis_profiles").upsert({
+      id: data.user.id,
+      display_name: cleanName,
+      email: null,
+      phone: local,
+      auth_provider: "phone",
       name_completed: true,
       onboarding_completed: false,
       updated_at: new Date().toISOString(),
     });
-    if (error) throw error;
-    await userFromAuth(authUser);
-    return true;
+    if (profileError) throw new Error(signUpErrorVi(profileError.message));
+    await userFromAuth(data.user);
+  };
+
+  const signInWithPhone: AuthContextType["signInWithPhone"] = async (phone, pin) => {
+    const local = normalizeVnPhone(phone);
+    const email = pilotPhoneEmail(phone);
+    if (!local || !email) throw new Error("Số điện thoại chưa đúng (10 số, đầu 03/05/07/08/09).");
+    if (!/^\d{6}$/.test(pin)) throw new Error("Mã PIN gồm đúng 6 chữ số.");
+
+    if (!isSupabaseConfigured()) {
+      const acc = readLocalAccounts()[local];
+      if (!acc || acc.pin !== pin) throw new Error(signUpErrorVi("invalid login credentials"));
+      const stored = readStoredUser();
+      const u = stored?.id === acc.id ? stored : blankProfile({ id: acc.id, name: acc.name, email: "", phone: local, authProvider: "phone" });
+      const completed = { ...u, isSurveyCompleted: u.isSurveyCompleted || acc.onboarded };
+      saveUser(completed);
+      return { needsOnboarding: !completed.isSurveyCompleted };
+    }
+    const supabase = getSupabaseBrowserClient();
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password: pin });
+    if (error) throw new Error(signUpErrorVi(error.message));
+    const u = await userFromAuth(data.user);
+    return { needsOnboarding: !u.isSurveyCompleted };
+  };
+
+  const loginWithGoogle = async () => {
+    if (!isSupabaseConfigured()) {
+      throw new Error("Đăng nhập Google cần máy chủ Supabase. Bản chạy trên máy hãy dùng số điện thoại.");
+    }
+    const { error } = await getSupabaseBrowserClient().auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/auth/callback`, queryParams: { prompt: "select_account" } },
+    });
+    if (error) throw new Error(`Không mở được đăng nhập Google: ${error.message}`);
   };
 
   const logout = () => {
@@ -489,110 +395,65 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateSurvey = (profileData: Partial<UserSportsProfile>) => {
     if (!user) return;
-    const updatedUser: UserProfile = {
-      ...user,
-      isSurveyCompleted: true,
-      sportsProfile: {
-        ...user.sportsProfile,
-        ...profileData,
-      },
-    };
-    saveUser(updatedUser);
+    saveUser({ ...user, isSurveyCompleted: true, sportsProfile: { ...user.sportsProfile, ...profileData } });
   };
 
   const updateProfile = (data: Partial<UserProfile>) => {
     if (!user) return;
-    const updatedUser: UserProfile = {
-      ...user,
-      ...data,
-      sportsProfile: {
-        ...user.sportsProfile,
-        ...(data.sportsProfile || {}),
-      },
-    };
-    saveUser(updatedUser);
+    saveUser({ ...user, ...data, sportsProfile: { ...user.sportsProfile, ...(data.sportsProfile || {}) } });
   };
 
   const completeOnboarding: AuthContextType["completeOnboarding"] = (data) => {
     if (!user) return;
-    const displayName = data.name || user.name;
+    const displayName = (data.name || user.name).trim().slice(0, 40);
     const completedUser: UserProfile = {
       ...user,
       name: displayName,
       isSurveyCompleted: true,
       sportsProfile: { ...user.sportsProfile, ...data.sportsProfile },
       permissions: { ...user.permissions, ...data.permissions },
-      connectedApps: { ...(user.connectedApps || DEFAULT_USER.connectedApps), ...data.connectedApps },
+      connectedApps: { ...user.connectedApps, ...data.connectedApps },
     };
     saveUser(completedUser);
-    if (completedUser.phone) rememberAccount({ phone: completedUser.phone });
-    if (completedUser.email) rememberAccount({ email: completedUser.email });
-    if (isSupabaseConfigured()) {
-      void getSupabaseBrowserClient().from("synesis_profiles").update({
-        display_name: displayName,
-        onboarding_completed: true,
-        updated_at: new Date().toISOString(),
-      }).eq("id", user.id).then(({ error }) => {
-        if (error) console.error("Không lưu được trạng thái onboarding:", error);
-      });
+    if (!isSupabaseConfigured()) {
+      const accounts = readLocalAccounts();
+      const found = Object.entries(accounts).find(([, a]) => a.id === user.id);
+      if (found) { accounts[found[0]] = { ...found[1], name: displayName, onboarded: true }; writeLocalAccounts(accounts); }
+      return;
     }
+    void getSupabaseBrowserClient().from("synesis_profiles").update({
+      display_name: displayName.length >= 2 ? displayName : user.name,
+      onboarding_completed: true,
+      updated_at: new Date().toISOString(),
+    }).eq("id", user.id).then(({ error }) => {
+      if (error) console.error("Không lưu được trạng thái onboarding:", error);
+    });
   };
 
   const updatePermissions = (perms: Partial<UserPermissions>) => {
     if (!user) return;
-    const updatedUser: UserProfile = {
-      ...user,
-      permissions: {
-        ...user.permissions,
-        ...perms,
-      },
-    };
-    saveUser(updatedUser);
+    saveUser({ ...user, permissions: { ...user.permissions, ...perms } });
   };
 
   const toggleAppConnection = (app: keyof ConnectedApps, state?: boolean) => {
     if (!user) return;
-    const currentState = user.connectedApps?.[app] ?? false;
-    const newState = state !== undefined ? state : !currentState;
-    const updatedUser: UserProfile = {
-      ...user,
-      connectedApps: {
-        ...(user.connectedApps || DEFAULT_USER.connectedApps),
-        [app]: newState,
-      },
-    };
-    saveUser(updatedUser);
+    const current = user.connectedApps?.[app] ?? false;
+    saveUser({ ...user, connectedApps: { ...user.connectedApps, [app]: state !== undefined ? state : !current } });
   };
 
   const toggleBiometric = () => {
     if (!user) return;
-    const updatedUser: UserProfile = {
-      ...user,
-      biometricEnabled: !user.biometricEnabled,
-    };
-    saveUser(updatedUser);
+    saveUser({ ...user, biometricEnabled: !user.biometricEnabled });
   };
 
   const togglePrivacyZone = () => {
     if (!user) return;
-    const updatedUser: UserProfile = {
-      ...user,
-      sportsProfile: {
-        ...user.sportsProfile,
-        privacyZoneEnabled: !user.sportsProfile.privacyZoneEnabled,
-      },
-    };
-    saveUser(updatedUser);
+    saveUser({ ...user, sportsProfile: { ...user.sportsProfile, privacyZoneEnabled: !user.sportsProfile.privacyZoneEnabled } });
   };
 
   const setSecurityPin = (pin: string) => {
     if (!user) return;
-    const updatedUser: UserProfile = {
-      ...user,
-      securityPinEnabled: !!pin,
-      securityPin: pin,
-    };
-    saveUser(updatedUser);
+    saveUser({ ...user, securityPinEnabled: !!pin, securityPin: pin });
   };
 
   return (
@@ -601,11 +462,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         isAuthenticated: !!user,
         isLoading,
-        loginWithEmail,
-        sendPhoneOtp,
-        loginWithPhone,
-        loginWithSocial,
-        register,
+        signInWithPhone,
+        signUpWithPhone,
+        loginWithGoogle,
         logout,
         updateSurvey,
         updateProfile,

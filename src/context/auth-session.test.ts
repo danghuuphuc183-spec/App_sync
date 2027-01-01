@@ -10,5 +10,6 @@ describe("Phiên tài khoản mẫu còn sót từ bản cũ", () => {
 
   it("chạy trên máy (bật tự đăng nhập): vẫn dùng tài khoản mẫu như cũ", () => {
     expect(isLeftoverDemoSession({ id: "usr_athlete_01" }, true)).toBe(false);
+    expect(isLeftoverDemoSession({ id: "usr_athlete_danghuuphuc" }, false)).toBe(true);
   });
 });

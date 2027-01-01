@@ -22,8 +22,8 @@ export const formatVnPhone = (phone: string) => {
 
 const STORAGE_KEY = "sync.accounts.v1";
 const DEFAULT_KNOWN = {
-  phones: ["0908123456", "0908183183"],
-  emails: ["danghuuphuc183@gmail.com", "minhthu.run@gmail.com"],
+  phones: [] as string[],
+  emails: [] as string[],
 };
 
 function readAccounts(): { phones: string[]; emails: string[] } {
