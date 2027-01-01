@@ -14,7 +14,14 @@ const supabaseDisabled = () => process.env.NEXT_PUBLIC_SUPABASE_DISABLED === "tr
 
 function getPublicSupabaseUrl() {
   if (supabaseDisabled()) return undefined;
-  return process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || PILOT_SUPABASE_URL;
+  const fromEnv = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  // Bỏ qua giá trị đặt nhầm trên máy chủ (vd "true", "replace-with-…") và dùng project thử nghiệm
+  return fromEnv && /^https?:\/\/[^\s]+\.[^\s]+/i.test(fromEnv) && !/your-project-ref/i.test(fromEnv) ? fromEnv : PILOT_SUPABASE_URL;
+}
+
+/** Khoá công khai hợp lệ: sb_publishable_… hoặc JWT anon (eyJ…) */
+function looksLikePublicKey(k?: string) {
+  return !!k && /^(sb_publishable_[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.test(k);
 }
 
 export interface SupabaseConfig {
@@ -47,11 +54,12 @@ export function isSupabaseConfigured() {
 
 function getPublicSupabaseKey() {
   if (supabaseDisabled()) return undefined;
-  return (
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
-    PILOT_SUPABASE_PUBLISHABLE_KEY
-  );
+  const url = getPublicSupabaseUrl();
+  const candidates = [process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim(), process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim()];
+  const fromEnv = candidates.find(looksLikePublicKey);
+  // Khoá trong biến môi trường chỉ dùng khi URL cũng lấy từ biến môi trường (tránh ghép khoá project A với URL project B)
+  if (fromEnv && url !== PILOT_SUPABASE_URL) return fromEnv;
+  return url === PILOT_SUPABASE_URL ? (fromEnv && process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() === PILOT_SUPABASE_URL ? fromEnv : PILOT_SUPABASE_PUBLISHABLE_KEY) : fromEnv;
 }
 
 /**

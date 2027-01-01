@@ -31,9 +31,13 @@ describe("AuthFlow (bản thử nghiệm: Google + SĐT/PIN, không tự vào t�
 
   it("màn chào: Google, đăng nhập và tạo tài khoản bằng SĐT; không có nút vào tài khoản mẫu", () => {
     renderFlow();
-    expect(screen.getByRole("button", { name: /Tiếp tục với Google/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Đăng nhập" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /Đăng nhập với Google/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Đăng nhập bằng số điện thoại/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Tạo tài khoản mới bằng số điện thoại/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Đăng ký" }));
+    expect(screen.getByRole("button", { name: /Đăng ký với Google/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Đăng ký bằng số điện thoại/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Chính sách quyền riêng tư" })).toHaveAttribute("href", "/quyen-rieng-tu");
     expect(screen.queryByText(/danghuuphuc|Tài khoản Google mẫu/)).not.toBeInTheDocument();
   });
 
@@ -44,7 +48,8 @@ describe("AuthFlow (bản thử nghiệm: Google + SĐT/PIN, không tự vào t�
 
   it("tạo tài khoản mới bằng SĐT + PIN → /bat-dau, hồ sơ mang đúng tên và số của người đó", async () => {
     renderFlow();
-    fireEvent.click(screen.getByRole("button", { name: /Tạo tài khoản mới bằng số điện thoại/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Đăng ký" }));
+    fireEvent.click(screen.getByRole("button", { name: /Đăng ký bằng số điện thoại/ }));
     typePhone("0912 345 678");
     fireEvent.click(screen.getByRole("button", { name: "Tiếp tục" }));
     fireEvent.change(screen.getByPlaceholderText("VD: Nguyễn Văn A"), { target: { value: "Lan Anh" } });
@@ -70,7 +75,8 @@ describe("AuthFlow (bản thử nghiệm: Google + SĐT/PIN, không tự vào t�
       "0987654321": { id: "usr_local_0987654321", name: "Minh Khoa", pin: "314159", onboarded: true },
     }));
     renderFlow();
-    fireEvent.click(screen.getByRole("button", { name: /Tạo tài khoản mới bằng số điện thoại/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Đăng ký" }));
+    fireEvent.click(screen.getByRole("button", { name: /Đăng ký bằng số điện thoại/ }));
     typePhone("0987654321");
     fireEvent.click(screen.getByRole("button", { name: "Tiếp tục" }));
     fireEvent.change(screen.getByPlaceholderText("VD: Nguyễn Văn A"), { target: { value: "Người khác" } });
@@ -93,7 +99,7 @@ describe("AuthFlow (bản thử nghiệm: Google + SĐT/PIN, không tự vào t�
 
   it("Google khi chưa cấu hình máy chủ: báo lỗi rõ ràng, không vào tài khoản mẫu", async () => {
     renderFlow();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Tiếp tục với Google/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Đăng nhập với Google/ })); });
     expect(screen.getByRole("alert")).toHaveTextContent("cần máy chủ Supabase");
     expect(window.localStorage.getItem("sync_sport_auth_session_v1")).toBeNull();
   });

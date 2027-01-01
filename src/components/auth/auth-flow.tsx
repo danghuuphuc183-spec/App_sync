@@ -141,31 +141,35 @@ export function AuthFlow() {
               ))}
             </ul>
 
-            <div className="mt-6 space-y-2.5">
+            <div className="mt-6">
+              <ModeTabs mode={mode} onChange={(m) => { setMode(m); setError(""); }} />
+            </div>
+            <div className="mt-4 space-y-2.5">
+              <p className="text-center text-[12.5px] text-white/70">
+                {mode === "login" ? "Chào mừng trở lại! Chọn cách bạn đã dùng để đăng ký." : "Tạo tài khoản mới, sau đó trả lời khảo sát ~2 phút để ghép bạn tập."}
+              </p>
               <button
                 onClick={() => void google()}
                 disabled={busy}
                 className="w-full h-11 rounded-lg bg-white text-black font-bold text-[14.5px] flex items-center justify-center gap-2.5 hover:bg-neutral-100 active:scale-[0.98] transition-all disabled:opacity-70"
               >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />} Tiếp tục với Google
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />} {mode === "login" ? "Đăng nhập với Google" : "Đăng ký với Google"}
               </button>
               <button
-                onClick={() => { setMode("login"); setStep("phone"); }}
+                onClick={() => setStep("phone")}
                 className="w-full h-11 rounded-lg bg-brand text-white font-bold text-[14.5px] flex items-center justify-center gap-2.5 hover:bg-brand-500 active:scale-[0.98] transition-all shadow-lg shadow-brand/30"
               >
-                <Smartphone className="h-4 w-4" /> Đăng nhập bằng số điện thoại
-              </button>
-              <button
-                onClick={() => { setMode("register"); setStep("phone"); }}
-                className="w-full h-11 rounded-lg bg-white/[0.08] border border-white/15 text-white font-bold text-[14px] flex items-center justify-center gap-2 hover:bg-white/15 active:scale-[0.98] transition-all"
-              >
-                <Sparkles className="h-4 w-4 text-amber-300" /> Tạo tài khoản mới bằng số điện thoại
+                <Smartphone className="h-4 w-4" /> {mode === "login" ? "Đăng nhập bằng số điện thoại" : "Đăng ký bằng số điện thoại"}
               </button>
               <p className="pt-1 text-center text-[11.5px] text-white/55">
-                Google tự tạo tài khoản khi bạn đăng nhập lần đầu. Bản thử nghiệm: đăng ký số điện thoại chưa cần mã OTP.
+                {mode === "login"
+                  ? "Chưa có tài khoản? Chọn tab “Đăng ký” ở trên."
+                  : "Với Google, tài khoản được tạo ngay lần đăng nhập đầu tiên. Bản thử nghiệm: đăng ký số điện thoại chưa cần mã OTP."}
               </p>
               <p className="text-center text-[10.5px] text-white/40">
-                Tiếp tục nghĩa là bạn đồng ý Điều khoản sử dụng & Chính sách quyền riêng tư của SYNESIS.
+                Tiếp tục nghĩa là bạn đồng ý{" "}
+                <a href="/dieu-khoan" className="underline">Điều khoản sử dụng</a> và{" "}
+                <a href="/quyen-rieng-tu" className="underline">Chính sách quyền riêng tư</a> của SYNESIS.
               </p>
             </div>
             {error && <p role="alert" className="mt-3 text-center text-[12px] text-red-300">{error}</p>}
@@ -294,7 +298,7 @@ function ModeTabs({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void 
           onClick={() => onChange(m)}
           className={cn("flex-1 py-2 rounded-lg text-[13px] font-bold transition-all", mode === m ? "bg-brand text-white shadow-md" : "text-white/60 hover:text-white")}
         >
-          {m === "login" ? "Đăng nhập" : "Tạo tài khoản mới"}
+          {m === "login" ? "Đăng nhập" : "Đăng ký"}
         </button>
       ))}
     </div>
