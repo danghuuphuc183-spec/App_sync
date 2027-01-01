@@ -710,7 +710,7 @@ export default function ProfilePage() {
           {activeTab === "buddies" && (
             <div className="space-y-2">
               {[
-                { name: "Đặng Hữu Phúc", role: "Runner · Pace 5:30", ut: "8.5", area: "Bình Thạnh" },
+                { name: "Minh Khoa", role: "Runner · Pace 5:30", ut: "8.5", area: "Bình Thạnh" },
                 { name: "Ngọc Mai", role: "Yoga & Run · Pace 6:15", ut: "9.2", area: "Q.2 Sala" },
                 { name: "Hoàng Nam", role: "Marathoner · Sub 4", ut: "9.6", area: "Landmark 81" },
                 { name: "Khánh Linh", role: "Gym & Fitness", ut: "8.8", area: "Phú Nhuận" },
