@@ -22,6 +22,7 @@ import { candidateToPartner } from "@/features/match/partner-pool";
 import { CANDIDATES_DATA } from "@/features/match/candidates.data";
 import { ConnectAppsStep, PermissionsStep } from "./permissions-and-apps";
 import { GoalIcon, SportIcon } from "@/components/shared/sport-icon";
+import { FaceVerificationFlow } from "@/components/verification/face-verification-flow";
 
 const DRAFT_KEY = "sync.onboarding.draft";
 const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -175,6 +176,16 @@ export function OnboardingWizard() {
           <NumberField label="Năm sinh" value={p.birthYear} onChange={(v) => set({ birthYear: v })} min={1940} max={2015} unit="" />
         </div>
       ),
+    },
+    {
+      key: "verify",
+      title: "Xác minh khuôn mặt",
+      sub:
+        p.gender === "female"
+          ? "Bắt buộc nếu bạn muốn làm Host kèo hoặc tham gia kèo chỉ nữ. Tự nguyện, mất khoảng 15 giây."
+          : "Nhận nhãn “Đã xác minh” và ưu tiên ghép với người đã xác minh. Tự nguyện, mất khoảng 15 giây.",
+      valid: true,
+      body: <FaceVerificationFlow birthYear={p.birthYear} allowSkip onDone={() => setStep((s) => s + 1)} />,
     },
     {
       key: "goals",
@@ -462,6 +473,7 @@ export function OnboardingWizard() {
           {cur.body}
         </div>
 
+        {cur.key !== "verify" && (
         <div className="sticky bottom-0 pt-4 pb-1 bg-gradient-to-t from-[#020611] via-[#020611] to-transparent">
           <button
             onClick={() => (last ? finish() : setStep(step + 1))}
@@ -476,6 +488,7 @@ export function OnboardingWizard() {
             </button>
           )}
         </div>
+        )}
       </div>
     </div>
   );

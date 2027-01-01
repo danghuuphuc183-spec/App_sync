@@ -7,6 +7,9 @@ import { ArrowLeft, Check, Loader2, Mail, MapPin, Shield, Smartphone, Sparkles, 
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/auth-context";
 import { DEMO_OTP, formatVnPhone, normalizeVnPhone } from "@/features/auth/accounts";
+import { readOnboarding } from "@/features/onboarding/onboarding";
+import { shouldPromptAfterLogin } from "@/features/verification/face-policy";
+import { loadFaceRecord, loadLastLoginPrompt, saveLastLoginPrompt } from "@/features/verification/face-store";
 
 type Step = "welcome" | "phone" | "otp" | "name" | "email" | "register_email" | "register_google";
 
@@ -58,7 +61,10 @@ export function AuthFlow() {
 
   const goHome = (who: string) => {
     setWelcomeBack(who);
-    setTimeout(() => router.push("/"), 900);
+    const gender = readOnboarding()?.gender ?? "unspecified";
+    const prompt = shouldPromptAfterLogin({ gender }, loadFaceRecord(), loadLastLoginPrompt());
+    if (prompt) saveLastLoginPrompt();
+    setTimeout(() => router.push(prompt ? "/xac-minh-khuon-mat?next=/" : "/"), 900);
   };
 
   const sendOtp = async () => {

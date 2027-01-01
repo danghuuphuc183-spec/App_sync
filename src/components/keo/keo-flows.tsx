@@ -27,6 +27,7 @@ import { defaultDetails, summarizeDetails } from "@/features/keo/session-details
 import { ReminderList } from "./reminder-list";
 import { AcceptKeoSheet, KeoChatSheet } from "./keo-chat-sheet";
 import { displayTitle } from "@/features/keo/keo-membership";
+import { FaceGateNotice, useFaceGate } from "@/components/verification/face-gate";
 
 const MY_TRUST = DEMO_VIEWER.trustScore;
 /** DEMO: thời gian tới khi "có người nhận" kèo bạn vừa đăng */
@@ -387,7 +388,17 @@ export function GroupFlow() {
   // Tham gia nhóm → bảng chấp nhận (tin nhắn xác nhận) → chấp nhận xong mới vào chat nhóm (D33)
   const [acceptKeo, setAcceptKeo] = React.useState<Keo | null>(null);
   const [chatKeo, setChatKeo] = React.useState<Keo | null>(null);
-  const join = (keo: Keo) => setAcceptKeo(keo);
+  const faceGate = useFaceGate();
+  const [faceBlock, setFaceBlock] = React.useState<string | null>(null);
+  const join = (keo: Keo) => {
+    // Kèo chỉ nữ: người tham gia phải đã xác minh khuôn mặt
+    if (keo.sameGenderOnly) {
+      const g = faceGate.check("join_female_only_keo");
+      if (!g.ok) return setFaceBlock(g.reasonVi);
+    }
+    setFaceBlock(null);
+    setAcceptKeo(keo);
+  };
   const accepted = (keo: Keo) => {
     const k = { ...keo, memberIds: [...keo.memberIds, "me"] };
     setAcceptKeo(null);
@@ -397,6 +408,7 @@ export function GroupFlow() {
   };
   const chat = (
     <>
+      {faceBlock && <div className="fixed inset-x-3 bottom-24 z-50"><FaceGateNotice reasonVi={faceBlock} /></div>}
       <AcceptKeoSheet keo={acceptKeo} onClose={() => setAcceptKeo(null)} onAccepted={accepted} />
       <KeoChatSheet keo={chatKeo} open={!!chatKeo} onClose={() => setChatKeo(null)} />
     </>

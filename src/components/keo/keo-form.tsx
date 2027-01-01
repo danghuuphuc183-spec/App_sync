@@ -22,6 +22,7 @@ import type { GroupForm, KeoPlace, LatLng, PersonalForm } from "@/features/keo/k
 import { searchPlaces } from "@/features/keo/place-search";
 import { SPORT_LABEL } from "@/features/feed/feed.utils";
 import { TimeActivityPicker } from "./time-activity-picker";
+import { FaceGateNotice, useFaceGate } from "@/components/verification/face-gate";
 import { SportIcon } from "@/components/shared/sport-icon";
 import { DayCalendar } from "./day-calendar";
 import { addDays, toIsoDay } from "@/features/keo/keo-date";
@@ -148,7 +149,12 @@ export function KeoForm<T extends PersonalForm>({
   );
 
   const detailsOk = isDetailsComplete(value.sport, value.details);
-  const valid = (group ? isGroupFormValid(group) : isPersonalFormValid(value)) && detailsOk;
+  const faceGate = useFaceGate();
+  // Host nữ và kèo chỉ nữ cần xác minh khuôn mặt (GĐ 1 lộ trình xác minh)
+  const hostGate = faceGate.check("host_keo_as_female");
+  const femaleOnlyGate = value.sameGenderOnly && faceGate.gender === "female" ? faceGate.check("create_female_only_keo") : { ok: true, reasonVi: "" };
+  const faceBlock = !hostGate.ok ? hostGate : !femaleOnlyGate.ok ? femaleOnlyGate : null;
+  const valid = (group ? isGroupFormValid(group) : isPersonalFormValid(value)) && detailsOk && !faceBlock;
   const missing: string[] = [];
   if (!detailsOk) missing.push("chi tiết buổi tập");
   if (!value.place) missing.push("địa điểm");
@@ -578,6 +584,7 @@ export function KeoForm<T extends PersonalForm>({
       )}
 
       <div className="sticky bottom-[72px] pt-2 pb-1 bg-gradient-to-t from-background via-background to-transparent">
+        {faceBlock && <div className="mb-2"><FaceGateNotice reasonVi={faceBlock.reasonVi} /></div>}
         <button
           type="submit"
           disabled={!valid}

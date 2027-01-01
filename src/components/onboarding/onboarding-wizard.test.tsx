@@ -17,7 +17,7 @@ describe("OnboardingWizard", () => {
     push.mockReset();
   });
 
-  it("đi hết 10 bước, nút Tiếp tục khoá khi chưa đủ thông tin, cuối cùng có gợi ý bạn tập và lưu hồ sơ", async () => {
+  it("đi hết 11 bước, nút Tiếp tục khoá khi chưa đủ thông tin, cuối cùng có gợi ý bạn tập và lưu hồ sơ", async () => {
     render(<AuthProvider><OnboardingWizard /></AuthProvider>);
 
     // 1. Giới thiệu — không hỏi chiều cao / cân nặng
@@ -27,6 +27,13 @@ describe("OnboardingWizard", () => {
     expect(nextBtn()).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Nữ" }));
     next();
+
+    // 1b. Xác minh khuôn mặt ngay sau đăng ký: nêu quyền lợi, cam kết; tài khoản nữ được báo rõ khi nào bắt buộc; có thể để sau
+    expect(screen.getByRole("heading", { name: "Xác minh khuôn mặt" })).toBeInTheDocument();
+    expect(screen.getByText(/Bắt buộc nếu bạn muốn làm Host kèo hoặc tham gia kèo chỉ nữ/)).toBeInTheDocument();
+    expect(screen.getByText("Quyền lợi khi xác minh")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Tiếp tục$/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("face-skip"));
 
     // 2. Mục tiêu
     expect(nextBtn()).toBeDisabled();
