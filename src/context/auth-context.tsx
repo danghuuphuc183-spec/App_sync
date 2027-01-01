@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { canSignUpWithoutEmailConfirm, getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { normalizeVnPhone } from "@/features/auth/accounts";
 import { isPilotPhoneEmail, isValidPin, pilotPhoneEmail, signUpErrorVi } from "@/features/auth/pilot-auth";
 
@@ -325,6 +325,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       writeLocalAccounts(accounts);
       saveUser(blankProfile({ id, name: cleanName, email: "", phone: local, authProvider: "phone" }));
       return;
+    }
+    if (!(await canSignUpWithoutEmailConfirm())) {
+      throw new Error("Máy chủ chưa mở đăng ký bằng số điện thoại (quản trị viên cần tắt “Confirm email” trong Supabase). Bạn có thể dùng Google trong lúc chờ.");
     }
     const supabase = getSupabaseBrowserClient();
     const { data, error } = await supabase.auth.signUp({
